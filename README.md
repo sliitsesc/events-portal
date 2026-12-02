@@ -29,6 +29,7 @@ The SESC Events Portal is a web app for discovering SESC-SLIIT events, registeri
 - A Resend API key if registration emails should be sent.
 
 ## Run locally
+This project is build using Nextjs
 npm install
 npm run dev
 
