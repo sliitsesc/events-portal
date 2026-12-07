@@ -8,12 +8,45 @@ import {
 } from "html5-qrcode";
 import { processScan } from "@/app/actions/scan";
 
-export default function QRScanner({ eventId }: { eventId: string }) {
+type QRScannerProps = {
+  eventId: string;
+  mode?: "standard" | "kiosk";
+  eventTitle?: string;
+  onChangeEvent?: () => void;
+};
+
+function getCameraErrorMessage(error: unknown, fallbackError?: unknown) {
+  const detail = [error, fallbackError]
+    .map((value) =>
+      value instanceof Error ? `${value.name} ${value.message}` : String(value),
+    )
+    .join(" ");
+
+  if (
+    /NotAllowedError|permission denied|permission.*denied|denied.*permission/i.test(
+      detail,
+    )
+  ) {
+    return "Camera permission was denied. Allow camera access in your browser and device settings, then retry.";
+  }
+
+  if (/NotFoundError|DevicesNotFoundError|no camera|camera.*not found/i.test(detail)) {
+    return "No camera is available on this device. Connect or enable a camera, then retry.";
+  }
+
+  return "Unable to start the camera. Check camera permissions and device settings, then retry.";
+}
+
+export default function QRScanner({
+  eventId,
+  mode = "standard",
+  eventTitle,
+  onChangeEvent,
+}: QRScannerProps) {
   const [scanResult, setScanResult] = useState<{
     success: boolean;
     message: string;
   } | null>(null);
-  const [isProcessing, setIsProcessing] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isStartingCamera, setIsStartingCamera] = useState(true);
   const [retryCount, setRetryCount] = useState(0);
@@ -22,16 +55,13 @@ export default function QRScanner({ eventId }: { eventId: string }) {
   const isProcessingRef = useRef(false);
   const resumeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPromiseRef = useRef<Promise<void> | null>(null);
+  const isKiosk = mode === "kiosk";
 
   const restartCamera = () => {
     setCameraError(null);
     setScanResult(null);
     setRetryCount((prev) => prev + 1);
   };
-
-  useEffect(() => {
-    isProcessingRef.current = isProcessing;
-  }, [isProcessing]);
 
   useEffect(() => {
     let isUnmounted = false;
@@ -135,50 +165,60 @@ export default function QRScanner({ eventId }: { eventId: string }) {
         if (isProcessingRef.current) return;
 
         isProcessingRef.current = true;
-        setIsProcessing(true);
-        scannerRef.current?.pause(true);
+        scanner.pause(true);
 
+        let result = { success: false, message: "Unrecognized QR Code" };
+        let isValidJson = true;
+        let payload: unknown;
         try {
-          const payload = JSON.parse(decodedText);
+          payload = JSON.parse(decodedText);
+        } catch {
+          isValidJson = false;
+        }
 
-          const scannedRegistrationId = getRegistrationIdFromPayload(payload);
-          const scannedEventId = getEventIdFromPayload(payload);
+        if (isValidJson) {
+          try {
+            const scannedRegistrationId =
+              getRegistrationIdFromPayload(payload);
+            const scannedEventId = getEventIdFromPayload(payload);
 
-          if (!scannedRegistrationId) {
-            if (!isUnmounted) {
-              setScanResult({ success: false, message: "Invalid QR Format" });
-            }
-            return;
-          }
-
-          if (scannedEventId && scannedEventId !== eventId) {
-            if (!isUnmounted) {
-              setScanResult({
+            if (!scannedRegistrationId) {
+              result = { success: false, message: "Invalid QR Format" };
+            } else if (scannedEventId && scannedEventId !== eventId) {
+              result = {
                 success: false,
                 message: "This ticket belongs to a different event.",
-              });
+              };
+            } else {
+              result = await processScan(eventId, scannedRegistrationId);
             }
-            return;
-          }
-
-          const result = await processScan(eventId, scannedRegistrationId);
-          if (!isUnmounted) setScanResult(result);
-        } catch {
-          if (!isUnmounted) {
-            setScanResult({ success: false, message: "Unrecognized QR Code" });
+          } catch (error) {
+            console.error("Ticket scan failed", error);
+            result = {
+              success: false,
+              message: "Unable to process this ticket. Please try again.",
+            };
           }
         }
+
+        if (isUnmounted) {
+          isProcessingRef.current = false;
+          return;
+        }
+
+        setScanResult(result);
 
         if (resumeTimeoutRef.current) {
           clearTimeout(resumeTimeoutRef.current);
         }
 
         resumeTimeoutRef.current = setTimeout(() => {
-          if (!isUnmounted) setScanResult(null);
+          if (!isUnmounted) {
+            setScanResult(null);
+          }
           isProcessingRef.current = false;
-          setIsProcessing(false);
-          scannerRef.current?.resume();
-        }, 2500);
+          scanner.resume();
+        }, isKiosk ? 3000 : 2500);
       };
 
       try {
@@ -190,7 +230,7 @@ export default function QRScanner({ eventId }: { eventId: string }) {
             // Ignore background frame decode failures.
           },
         );
-      } catch {
+      } catch (initialStartError) {
         try {
           const cameras = await Html5Qrcode.getCameras();
           if (!cameras.length) {
@@ -205,10 +245,10 @@ export default function QRScanner({ eventId }: { eventId: string }) {
               // Ignore background frame decode failures.
             },
           );
-        } catch {
+        } catch (fallbackError) {
           if (!isUnmounted) {
             setCameraError(
-              "Unable to start camera. Allow camera permission in your browser and OS privacy settings, then retry.",
+              getCameraErrorMessage(initialStartError, fallbackError),
             );
           }
         }
@@ -248,14 +288,43 @@ export default function QRScanner({ eventId }: { eventId: string }) {
         await stopAndClearScanner(scannerAtCleanup);
       })();
     };
-  }, [eventId, retryCount]);
+  }, [eventId, isKiosk, retryCount]);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col gap-4 px-2 sm:px-0">
-      {/* The Camera Viewport */}
+    <div
+      className={
+        isKiosk
+          ? "fixed inset-0 z-50 flex min-h-screen w-full flex-col items-center gap-5 overflow-y-auto bg-slate-950 p-4 text-white sm:justify-center sm:p-8"
+          : "mx-auto flex w-full max-w-md flex-col gap-4 px-2 sm:px-0"
+      }
+    >
+      {isKiosk && (
+        <div className="flex w-full max-w-2xl items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-bold sm:text-2xl">
+              {eventTitle ?? "Self-service check-in"}
+            </h1>
+            <p className="mt-1 text-sm text-slate-300">
+              Hold your ticket QR code in front of the camera.
+            </p>
+          </div>
+          {onChangeEvent && (
+            <button
+              type="button"
+              onClick={onChangeEvent}
+              className="shrink-0 rounded-lg border border-slate-500 px-3 py-2 text-sm font-medium hover:bg-slate-800"
+            >
+              Change event
+            </button>
+          )}
+        </div>
+      )}
+
       <div
         id="reader"
-        className="min-h-[260px] overflow-hidden rounded-xl bg-black shadow-sm sm:min-h-[320px] [&>div]:!w-full [&_canvas]:h-full [&_canvas]:w-full [&_video]:h-full [&_video]:w-full [&_video]:object-cover"
+        className={`min-h-[260px] w-full overflow-hidden rounded-xl bg-black shadow-sm sm:min-h-[320px] ${
+          isKiosk ? "max-w-2xl" : ""
+        } [&>div]:!w-full [&_canvas]:h-full [&_canvas]:w-full [&_video]:h-full [&_video]:w-full [&_video]:object-cover`}
       ></div>
 
       {cameraError && (
@@ -266,7 +335,9 @@ export default function QRScanner({ eventId }: { eventId: string }) {
           <button
             type="button"
             onClick={restartCamera}
-            className="w-full rounded-lg bg-slate-800 px-4 py-2 font-medium text-white transition-colors hover:bg-slate-700 sm:w-auto"
+            className={`w-full rounded-lg px-4 py-2 font-medium text-white transition-colors hover:bg-slate-700 sm:w-auto ${
+              isKiosk ? "bg-slate-700" : "bg-slate-800"
+            }`}
           >
             Retry Camera
           </button>
@@ -279,14 +350,28 @@ export default function QRScanner({ eventId }: { eventId: string }) {
         </div>
       )}
 
-      {/* Success/Fail Toast Notification */}
       {scanResult && (
         <div
-          className={`rounded-lg p-4 text-center text-sm font-bold text-white shadow-lg transition-all sm:text-base ${
-            scanResult.success ? "bg-green-600" : "bg-red-600"
-          }`}
+          role="status"
+          aria-live="assertive"
+          className={
+            isKiosk
+              ? `fixed inset-0 z-[60] flex flex-col items-center justify-center p-8 text-center text-white ${
+                  scanResult.success ? "bg-green-700" : "bg-red-700"
+                }`
+              : `rounded-lg p-4 text-center text-sm font-bold text-white shadow-lg transition-all sm:text-base ${
+                  scanResult.success ? "bg-green-600" : "bg-red-600"
+                }`
+          }
         >
-          {scanResult.message}
+          {isKiosk && (
+            <span className="mb-4 text-6xl" aria-hidden="true">
+              {scanResult.success ? "✓" : "×"}
+            </span>
+          )}
+          <span className={isKiosk ? "text-3xl font-bold sm:text-5xl" : ""}>
+            {scanResult.message}
+          </span>
         </div>
       )}
     </div>
