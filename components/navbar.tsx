@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Menu, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +11,7 @@ import { ThemeSwitcher } from "@/components/theme-switcher";
 import { createClient } from "@/lib/supabase/client";
 
 export function Navbar() {
+  const pathname = usePathname();
   const [email, setEmail] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -55,6 +57,8 @@ export function Navbar() {
   const primaryLinkHref = isAdmin ? "/admin/events" : "/events";
   const primaryLinkLabel = isAdmin ? "Dashboard" : "Events";
   const showMyEventsLink = Boolean(email) && !isAdmin;
+
+  if (pathname === "/kiosk") return null;
 
   return (
     <nav className="w-full border-b border-b-foreground/10">
