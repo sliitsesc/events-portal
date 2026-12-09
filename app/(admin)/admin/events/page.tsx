@@ -1,6 +1,11 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
-import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth/require-role";
+import {
+  AdminStats,
+  AdminStatsSkeleton,
+} from "@/components/admin/admin-stats";
 import { DeleteEventButton } from "./shared/DeleteEventButton";
 
 type EventQueryRow = Omit<EventRow, "registrations_count"> & {
@@ -30,7 +35,7 @@ function formatDate(startIso: string) {
 }
 
 export default async function AdminEventsPage() {
-  const supabase = await createClient();
+  const { supabase } = await requireAdmin();
 
   const { data, error } = await supabase
     .from("events")
@@ -57,9 +62,12 @@ export default async function AdminEventsPage() {
         ).length ?? 0,
     })) ?? [];
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
+return (
+  <div className="flex flex-col gap-4">
+    <Suspense fallback={<AdminStatsSkeleton />}>
+      <AdminStats />
+    </Suspense>
+    <div className="flex items-center justify-between gap-4">
         <h2 className="text-xl font-semibold tracking-tight">Events</h2>
         <Link
           href="/admin/events/new"

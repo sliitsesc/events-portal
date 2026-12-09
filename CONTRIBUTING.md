@@ -42,8 +42,19 @@ applies migrations to shared projects.
 
 ## How contributions are tracked
 
-Merged PRs are scored in `docs/CONTRIBUTIONS.md`. Work that is copied,
-unexplained, or touches unrelated files will not count.
+Merged PRs earn points on the **Contributor Leaderboard**, a pinned issue that
+updates automatically. The reviewer adds the level label before merging:
+
+| Label | Points |
+|---|---|
+| `level:starter` | 5 |
+| `level:easy` | 10 |
+| `level:intermediate` | 20 |
+| `level:advanced` | 40 |
+
+Maintainers and bots are not ranked. Review notes are kept in
+`docs/CONTRIBUTIONS.md`. Work that is copied, unexplained, or touches unrelated
+files will not be given a level label.
 
 ## Branches and releases
 

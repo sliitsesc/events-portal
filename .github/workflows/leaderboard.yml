@@ -1,0 +1,57 @@
+name: Leaderboard
+
+# Keeps one issue labelled "leaderboard" up to date. Makes no commits.
+# Deliberately not triggered by pull_request(_target), so code from forks never
+# runs with a write token.
+on:
+  push:
+    branches: [develop]
+  schedule:
+    - cron: "30 18 * * *" # 00:00 Sri Lanka time
+  workflow_dispatch:
+
+concurrency:
+  group: leaderboard
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  update:
+    name: Update leaderboard issue
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EXCLUDE_USERS: Sathufit,AuthnSapuarachchi,pawan-live
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make sure the labels exist
+        run: |
+          gh label create leaderboard --color 5319e7 --description "Auto-updated contributor leaderboard" --force
+          gh label create level:starter --color c2e0c6 --description "5 leaderboard points" --force
+          gh label create level:easy --color 0e8a16 --description "10 leaderboard points" --force
+          gh label create level:intermediate --color fbca04 --description "20 leaderboard points" --force
+          gh label create level:advanced --color d93f0b --description "40 leaderboard points" --force
+
+      - name: Build the table
+        run: scripts/leaderboard.sh > "$RUNNER_TEMP/leaderboard.md"
+
+      - name: Create or update the issue
+        run: |
+          body="$RUNNER_TEMP/leaderboard.md"
+          cat "$body" >> "$GITHUB_STEP_SUMMARY"
+          # Only reuse an issue this workflow created.
+          number=$(gh issue list --state open --label leaderboard --author "app/github-actions" \
+            --json number --jq '.[0].number // empty')
+          if [[ -z "$number" ]]; then
+            url=$(gh issue create --title "🏆 Contributor Leaderboard" --label leaderboard --body-file "$body")
+            gh issue pin "$url" || echo "::warning::Pin the leaderboard issue by hand: $url"
+          else
+            gh issue edit "$number" --body-file "$body"
+          fi
