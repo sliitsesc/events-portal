@@ -29,14 +29,20 @@ export async function GET(request: NextRequest) {
             ? user.user_metadata.full_name.trim()
             : null;
 
+        // Only seed full_name when the profile has none, so a name saved in
+        // /settings is not overwritten on re-verification.
+        const { data: existing } = await supabase
+          .from("profiles")
+          .select("full_name")
+          .eq("id", user.id)
+          .maybeSingle();
+
         const { error: profileEnsureError } = await supabase
           .from("profiles")
           .upsert(
-            {
-              id: user.id,
-              email,
-              full_name: fullName,
-            },
+            existing?.full_name
+              ? { id: user.id, email }
+              : { id: user.id, email, full_name: fullName },
             { onConflict: "id" },
           );
 

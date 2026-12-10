@@ -29,14 +29,20 @@ export async function GET(request: Request) {
           ? user.user_metadata.full_name.trim()
           : null;
 
+      // Only seed full_name when the profile has none, so a name the user
+      // saved in /settings is not overwritten by the Google name on login.
+      const { data: existing } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", user.id)
+        .maybeSingle();
+
       const { data: profile, error: profileEnsureError } = await supabase
         .from("profiles")
         .upsert(
-          {
-            id: user.id,
-            email,
-            full_name: fullName || null,
-          },
+          existing?.full_name
+            ? { id: user.id, email }
+            : { id: user.id, email, full_name: fullName || null },
           { onConflict: "id" },
         )
         .select("is_admin")
