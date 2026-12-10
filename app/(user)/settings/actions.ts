@@ -9,8 +9,6 @@ import {
   type UpdateProfileSettingsResult,
 } from "./schema";
 
-// Server Actions are public endpoints: treat the argument as untrusted,
-// even though it is typed.
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export async function updateProfileSettings(input: {
@@ -55,7 +53,6 @@ export async function updateProfileSettings(input: {
     .select("id");
 
   if (error) {
-    // Fixed string + code only: never values or the raw error object.
     console.error("[settings] profile update failed", { code: error.code });
     return {
       ok: false,

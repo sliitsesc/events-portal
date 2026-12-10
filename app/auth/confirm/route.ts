@@ -28,9 +28,6 @@ export async function GET(request: NextRequest) {
           typeof user.user_metadata?.full_name === "string"
             ? user.user_metadata.full_name.trim()
             : null;
-
-        // Only seed full_name when the profile has none, so a name saved in
-        // /settings is not overwritten on re-verification.
         const { data: existing } = await supabase
           .from("profiles")
           .select("full_name")

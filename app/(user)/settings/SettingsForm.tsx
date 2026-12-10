@@ -33,7 +33,6 @@ export function SettingsForm({
     e.preventDefault();
     setResult(null);
     startTransition(async () => {
-      // Only these two fields are ever sent; email/NIC are display-only.
       const r = await updateProfileSettings({
         full_name: fullName,
         phone_number: phoneNumber,
@@ -110,7 +109,6 @@ export function SettingsForm({
         )}
       </div>
 
-      {/* Display-only: disabled and unnamed, so never submitted. */}
       <div className="flex flex-col gap-2">
         <Label htmlFor="email">Email (cannot be changed)</Label>
         <Input id="email" value={email} disabled />

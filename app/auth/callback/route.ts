@@ -28,9 +28,6 @@ export async function GET(request: Request) {
         typeof user.user_metadata?.full_name === "string"
           ? user.user_metadata.full_name.trim()
           : null;
-
-      // Only seed full_name when the profile has none, so a name the user
-      // saved in /settings is not overwritten by the Google name on login.
       const { data: existing } = await supabase
         .from("profiles")
         .select("full_name")
