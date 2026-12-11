@@ -222,7 +222,7 @@ export default async function EventDetailPage(props: PageProps) {
                   <Button
                     asChild
                     variant="outline"
-                    className="w-full sm:w-auto self-start"
+                    className="w-full"
                   >
                     <a
                       href={calendarUrl}
@@ -239,7 +239,7 @@ export default async function EventDetailPage(props: PageProps) {
                       type="button"
                       variant="outline"
                       disabled
-                      className="w-full sm:w-auto self-start"
+                      className="w-full"
                     >
                       <CalendarPlus aria-hidden="true" />
                       Add to Google Calendar
