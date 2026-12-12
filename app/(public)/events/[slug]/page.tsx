@@ -6,7 +6,44 @@ import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EventRegistrationSection } from "./EventRegistrationSection";
-import { buildGoogleCalendarUrl } from "./calendar";
+import {
+  buildEventPageUrl,
+  buildGoogleCalendarUrl,
+  formatGoogleCalendarDate,
+} from "./calendar";
+
+function getSiteBaseUrl(): string | undefined {
+  const configuredSiteUrl = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+  if (configuredSiteUrl) {
+    return configuredSiteUrl;
+  }
+
+  const vercelUrl = process.env.VERCEL_URL?.trim();
+  if (vercelUrl) {
+    return vercelUrl.startsWith("http://") || vercelUrl.startsWith("https://")
+      ? vercelUrl
+      : `https://${vercelUrl}`;
+  }
+
+  return undefined;
+}
+
+function getCalendarUnavailableMessage(
+  event: Pick<Event, "title" | "start_at" | "end_at">,
+): string {
+  const formattedStart = formatGoogleCalendarDate(event.start_at);
+  const formattedEnd = formatGoogleCalendarDate(event.end_at);
+
+  if (!formattedStart || !formattedEnd || formattedEnd <= formattedStart) {
+    return "Google Calendar link is unavailable until valid start and end times are set for this event.";
+  }
+
+  if (event.title.trim().length === 0) {
+    return "Google Calendar link is unavailable because required event details are missing or invalid.";
+  }
+
+  return "Google Calendar link is unavailable because this event's details exceed the safe calendar URL length limit.";
+}
 
 type Event = {
   id: string;
@@ -117,6 +154,7 @@ export default async function EventDetailPage(props: PageProps) {
 
   const formattedDateRange = formatDateRange(event.start_at, event.end_at);
   const showMeetingUrl = event.type === "virtual" && Boolean(event.meeting_url);
+  const eventUrl = buildEventPageUrl(getSiteBaseUrl(), event.slug);
   const calendarUrl = buildGoogleCalendarUrl({
     title: event.title,
     description: event.description,
@@ -125,8 +163,12 @@ export default async function EventDetailPage(props: PageProps) {
     end_at: event.end_at,
     location: event.location,
     meeting_url: event.meeting_url,
+    eventUrl,
     includeMeetingUrl: showMeetingUrl,
   });
+  const calendarUnavailableMessage = calendarUrl
+    ? null
+    : getCalendarUnavailableMessage(event);
 
   return (
     <main className="min-h-screen w-full flex justify-center">
@@ -245,8 +287,7 @@ export default async function EventDetailPage(props: PageProps) {
                       Add to Google Calendar
                     </Button>
                     <p className="text-xs text-muted-foreground">
-                      Google Calendar link is unavailable until valid start and
-                      end times are set for this event.
+                      {calendarUnavailableMessage}
                     </p>
                   </>
                 )}
