@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { createClient } from "@/lib/supabase/server";
+import { requireAdminOrVolunteer } from "@/lib/auth/require-role";
 
 type VolunteerEventRow = {
   id: string;
@@ -22,7 +22,7 @@ function getTodayBounds() {
 }
 
 export default async function VolunteerDashboard() {
-  const supabase = await createClient();
+  const { supabase } = await requireAdminOrVolunteer();
   const { startIso, endIso } = getTodayBounds();
 
   // Fetch only Published, Onsite events (no point showing virtual events to scanners)
@@ -69,7 +69,7 @@ export default async function VolunteerDashboard() {
             </div>
 
             <Link
-              href={`/volunteer/events/${event.id}/scan`}
+              href="/kiosk"
               className="w-full sm:w-auto bg-orange-600 text-white px-6 py-3 rounded-lg font-medium text-center hover:bg-orange-700 transition"
             >
               Open Scanner
