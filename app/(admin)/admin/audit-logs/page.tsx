@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth/require-role";
 
 type AuditRow = {
   admin_id?: string;
@@ -85,7 +85,7 @@ function parseActionDescription(raw: string | undefined) {
 }
 
 export default async function AuditLogsPage() {
-  const supabase = await createClient();
+  const { supabase } = await requireAdmin();
 
   let query = await supabase
     .from("audit_logs")

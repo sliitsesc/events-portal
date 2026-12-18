@@ -104,13 +104,18 @@ export function EventForm({ initialEvent }: EventFormProps) {
         }
 
         // 3. Save to Database
-        await upsertEventOnServer({
+        const result = await upsertEventOnServer({
           ...payload,
           id: initialEvent?.id,
 
           // THE FIX: Explicitly cast it to a string to satisfy TypeScript
           start_at: payload.start_at as string,
         });
+
+        if (!result.ok) {
+          setError(result.error);
+          return;
+        }
 
         router.push("/admin/events");
         router.refresh();
@@ -127,7 +132,21 @@ export function EventForm({ initialEvent }: EventFormProps) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    const fileExt = file.name.split(".").pop();
+    // Matches the event-flyers bucket limits (images only, up to 5 MB).
+    const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+    if (!allowedTypes.includes(file.type)) {
+      setError("Flyer must be a PNG, JPEG, WebP or GIF image.");
+      e.target.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Flyer image must be 5 MB or smaller.");
+      e.target.value = "";
+      return;
+    }
+    setError(null);
+
+    const fileExt = file.type.split("/")[1] === "jpeg" ? "jpg" : file.type.split("/")[1];
     const fileName = `${Date.now()}.${fileExt}`;
     const filePath = `events/${fileName}`;
 

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 
-import { createClient } from "@/lib/supabase/server";
+import { requireAdmin } from "@/lib/auth/require-role";
 import { EventForm } from "../../shared/EventForm";
 
 type PageProps = {
@@ -11,7 +11,7 @@ type PageProps = {
 
 export default async function EditEventPage(props: PageProps) {
   const params = await props.params;
-  const supabase = await createClient();
+  const { supabase } = await requireAdmin();
 
   const { data, error } = await supabase
     .from("events")
