@@ -5,10 +5,13 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Check, X } from "lucide-react";
 
+import { shortDate, timeOf } from "@/lib/event-display";
 import { registerForEvent, updateSecurityData } from "./actions";
 
 type Props = {
   eventType: string;
+  eventTitle: string;
+  eventStartAt: string;
   slug: string;
   isLoggedIn: boolean;
   initiallyRegistered: boolean;
@@ -16,10 +19,23 @@ type Props = {
   isFull: boolean;
   studentName?: string | null;
   studentId?: string | null;
+  studentEmail?: string | null;
+  initialNicNumber?: string;
+  initialPhoneNumber?: string;
 };
+
+function getInitials(name?: string | null) {
+  if (!name) return "?";
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
 
 export function EventRegistrationSection({
   eventType,
+  eventTitle,
+  eventStartAt,
   slug,
   isLoggedIn,
   initiallyRegistered,
@@ -27,6 +43,9 @@ export function EventRegistrationSection({
   isFull,
   studentName,
   studentId,
+  studentEmail,
+  initialNicNumber = "",
+  initialPhoneNumber = "",
 }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -38,8 +57,8 @@ export function EventRegistrationSection({
   const [error, setError] = useState<string | null>(null);
 
   const [showModal, setShowModal] = useState(false);
-  const [nicNumber, setNicNumber] = useState("");
-  const [phoneNumber, setPhoneNumber] = useState("");
+  const [nicNumber, setNicNumber] = useState(initialNicNumber);
+  const [phoneNumber, setPhoneNumber] = useState(initialPhoneNumber);
 
   // 1. Already registered
   if (registered) {
@@ -94,22 +113,23 @@ export function EventRegistrationSection({
   }
 
   const handleRegisterClick = () => {
-    if (eventType === "industry_visit" && !hasSecurityData) {
-      setShowModal(true);
-    } else {
-      onRegister();
-    }
+    setError(null);
+    setShowModal(true);
   };
 
   const onRegister = () => {
     setError(null);
     startTransition(async () => {
-      if (eventType === "industry_visit" && !hasSecurityData) {
-        if (!nicNumber.trim() || !phoneNumber.trim()) {
-          setError("NIC and phone number are required for this visit.");
-          return;
-        }
+      if (!nicNumber.trim() || !phoneNumber.trim()) {
+        setError("NIC and phone number are required to register.");
+        return;
+      }
 
+      if (
+        !hasSecurityData ||
+        phoneNumber.trim() !== initialPhoneNumber ||
+        (!initialNicNumber && nicNumber.trim() !== initialNicNumber)
+      ) {
         const updateResult = await updateSecurityData(nicNumber, phoneNumber);
         if (!updateResult.ok) {
           setError(
@@ -122,8 +142,8 @@ export function EventRegistrationSection({
           return;
         }
         setHasSecurityData(true);
-        setShowModal(false);
       }
+      setShowModal(false);
 
       const result = await registerForEvent(slug);
 
@@ -203,55 +223,79 @@ export function EventRegistrationSection({
           onClick={() => !isPending && setShowModal(false)}
         >
           <div
-            className="w-full max-w-md animate-sheet rounded-t-2xl border border-edge bg-panel p-6 pb-8 sm:animate-pop sm:rounded-2xl sm:pb-6"
+            className="w-full max-w-md animate-sheet rounded-t-3xl border border-hair bg-panel p-6 pb-8 sm:animate-pop sm:rounded-3xl sm:pb-6"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-hair2 sm:hidden" />
             <div className="mb-5 flex items-start justify-between gap-4">
-              <div className="flex flex-col gap-1.5">
-                <h2 id="security-title" className="t-l">
-                  Gate pass details
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <h2 id="security-title" className="text-xl font-semibold tracking-tight text-ink">
+                  Register
                 </h2>
-                <p className="text-sm text-mut">
-                  The company needs your NIC and phone number to let you in.
+                <p className="truncate text-sm text-mut">
+                  {eventTitle} · {shortDate(eventStartAt)}, {timeOf(eventStartAt)}
                 </p>
               </div>
               <button
                 type="button"
                 aria-label="Close"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-hair2 transition-colors hover:border-edge"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-soft text-ink transition-colors hover:bg-hair"
                 onClick={() => {
                   setShowModal(false);
                   setError(null);
                 }}
                 disabled={isPending}
               >
-                <X className="h-4 w-4" strokeWidth={1.5} />
+                <X className="h-4 w-4" strokeWidth={1.75} />
               </button>
             </div>
 
+            {(studentName || studentId || studentEmail) && (
+              <div className="mb-5 flex items-center gap-3.5 rounded-2xl bg-soft px-4 py-3">
+                <div
+                  aria-hidden="true"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-panel text-xs font-semibold text-ink"
+                >
+                  {getInitials(studentName)}
+                </div>
+                <div className="flex min-w-0 flex-col">
+                  {studentName && (
+                    <span className="truncate text-sm font-medium text-ink">
+                      {studentName}
+                    </span>
+                  )}
+                  {(studentId || studentEmail) && (
+                    <span className="tabular truncate text-xs text-mut">
+                      {[studentId, studentEmail].filter(Boolean).join(" · ")}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-col gap-4">
-              <div className="grid gap-2">
-                <label htmlFor="nic" className="text-sm">
+              <div className="grid gap-1.5">
+                <label htmlFor="nic" className="text-sm font-medium text-ink">
                   NIC number
                 </label>
                 <input
                   id="nic"
-                  className="inp"
+                  className="inp rounded-xl"
                   placeholder="199912345678 or 991234567V"
                   value={nicNumber}
                   onChange={(e) => setNicNumber(e.target.value)}
                   disabled={isPending}
+                  readOnly={Boolean(initialNicNumber)}
                   autoComplete="off"
                 />
               </div>
-              <div className="grid gap-2">
-                <label htmlFor="phone" className="text-sm">
+              <div className="grid gap-1.5">
+                <label htmlFor="phone" className="text-sm font-medium text-ink">
                   Phone
                 </label>
                 <input
                   id="phone"
-                  className="inp"
+                  className="inp rounded-xl"
                   type="tel"
                   inputMode="tel"
                   placeholder="071 234 5678"
@@ -272,10 +316,13 @@ export function EventRegistrationSection({
               type="button"
               onClick={onRegister}
               disabled={isPending}
-              className="btn-fill btn-block mt-6"
+              className="btn-fill btn-block mt-6 rounded-full"
             >
               {isPending ? "Saving…" : "Confirm registration"}
             </button>
+            <p className="mt-3 text-center text-xs text-mut">
+              NIC is only shared with the company for this visit.
+            </p>
           </div>
         </div>
       )}

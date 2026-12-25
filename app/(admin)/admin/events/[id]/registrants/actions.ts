@@ -3,10 +3,7 @@
 import { writeAdminAuditLog } from "@/app/utils/audit";
 import { createClient } from "@/lib/supabase/server";
 
-export async function toggleAttendanceOnServer(
-  id: string,
-  attended: boolean,
-) {
+async function requireAdminClient() {
   const supabase = await createClient();
 
   const {
@@ -27,6 +24,15 @@ export async function toggleAttendanceOnServer(
     throw new Error("Not authorized");
   }
 
+  return supabase;
+}
+
+export async function toggleAttendanceOnServer(
+  id: string,
+  attended: boolean,
+) {
+  const supabase = await requireAdminClient();
+
   const { error } = await supabase
     .from("event_registrations")
     .update({ attended })
@@ -42,6 +48,38 @@ export async function toggleAttendanceOnServer(
     targetId: id,
     details: {
       attended,
+    },
+  });
+}
+
+export async function logRegistrantsCsvExport(
+  eventId: string,
+  rowCount: number,
+) {
+  const supabase = await requireAdminClient();
+
+  const { data: event, error } = await supabase
+    .from("events")
+    .select("id, title, type")
+    .eq("id", eventId)
+    .single();
+
+  if (error || !event) {
+    throw new Error("Event not found");
+  }
+
+  const safeRowCount =
+    Number.isFinite(rowCount) && rowCount >= 0 ? Math.floor(rowCount) : 0;
+
+  await writeAdminAuditLog({
+    action: "REGISTRANTS_CSV_EXPORTED",
+    targetType: "event",
+    targetId: event.id,
+    details: {
+      eventTitle: event.title,
+      eventType: event.type,
+      rowCount: safeRowCount,
+      includesNicAndPhone: event.type === "industry_visit",
     },
   });
 }

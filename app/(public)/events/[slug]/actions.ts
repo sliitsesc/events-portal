@@ -105,6 +105,10 @@ export async function registerForEvent(slug: string): Promise<RegisterResult> {
     typeof user.user_metadata?.full_name === "string"
       ? user.user_metadata.full_name.trim()
       : null;
+  const ensuredStudentId =
+    typeof user.user_metadata?.student_id === "string"
+      ? user.user_metadata.student_id.trim() || null
+      : null;
 
   // Only creates a missing profile; never overwrites a name saved in Settings.
   const { error: profileEnsureError } = await supabase.from("profiles").upsert(
@@ -112,6 +116,7 @@ export async function registerForEvent(slug: string): Promise<RegisterResult> {
       id: user.id,
       email: ensuredEmail,
       full_name: ensuredFullName,
+      student_id: ensuredStudentId,
     },
     { onConflict: "id", ignoreDuplicates: true },
   );
