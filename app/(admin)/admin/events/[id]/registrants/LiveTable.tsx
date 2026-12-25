@@ -8,6 +8,7 @@ import { Download, ScanLine, Search } from "lucide-react";
 
 import { BackLink } from "@/components/back-link";
 import { timeOf } from "@/lib/event-display";
+import { logRegistrantsCsvExport } from "./actions";
 import { AttendanceToggle } from "./AttendanceToggle";
 
 type LiveRegistrantRow = {
@@ -17,6 +18,7 @@ type LiveRegistrantRow = {
   status: string;
   attended: boolean;
   full_name: string | null;
+  student_id: string | null;
   email: string | null;
   nic_number: string | null;
   phone_number: string | null;
@@ -55,14 +57,6 @@ function displayTimestamp(iso: string) {
   return `${dayFmt.format(new Date(iso))} · ${timeOf(iso)}`;
 }
 
-function StatusTag({ status }: { status: string }) {
-  return (
-    <span className={status === "registered" ? "tag text-ink" : "tag"}>
-      <span className="capitalize">{status}</span>
-    </span>
-  );
-}
-
 export function LiveTable({
   eventId,
   eventType,
@@ -72,6 +66,8 @@ export function LiveTable({
 }: Props) {
   const [rows, setRows] = useState<LiveRegistrantRow[]>(initialRows);
   const [query, setQuery] = useState("");
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
 
   useEffect(() => {
     setRows(initialRows);
@@ -132,63 +128,81 @@ export function LiveTable({
     [rows],
   );
 
-  const handleExportCSV = () => {
-    // 1. Build the Headers
-    const headers = ["Name", "Email"];
-    if (eventType === "industry_visit") {
-      headers.push("NIC Number", "Phone");
+  const handleExportCSV = async () => {
+    if (rows.length === 0 || isExporting) return;
+
+    setIsExporting(true);
+    setExportError(null);
+
+    try {
+      await logRegistrantsCsvExport(eventId, rows.length);
+    } catch (error) {
+      console.error("Failed to audit-log CSV export", error);
+      setExportError("Could not record export in audit log. Please try again.");
+      setIsExporting(false);
+      return;
     }
-    headers.push(
-      "Registered At",
-      "Status",
-      eventType === "industry_visit" ? "Boarded" : "Attended",
-    );
 
-    // 2. Map the data into CSV rows
-    const csvRows = [headers.join(",")];
-
-    rows.forEach((row) => {
-      // We wrap text in quotes so names with commas don't break the spreadsheet
-      const rowData = [`"${row.full_name ?? ""}"`, `"${row.email ?? ""}"`];
-
+    try {
+      // 1. Build the Headers
+      const headers = ["Name", "Email"];
       if (eventType === "industry_visit") {
-        rowData.push(
-          `"${row.nic_number ?? ""}"`,
-          `"${row.phone_number ?? ""}"`,
-        );
+        headers.push("NIC Number", "Phone");
       }
-
-      rowData.push(
-        `"${formatTimestamp(row.created_at)}"`,
-        `"${row.status}"`,
-        `"${row.attended ? "Yes" : "No"}"`,
+      headers.push(
+        "Registered At",
+        "Status",
+        eventType === "industry_visit" ? "Boarded" : "Attended",
       );
 
-      csvRows.push(rowData.join(","));
-    });
+      // 2. Map the data into CSV rows
+      const csvRows = [headers.join(",")];
 
-    // 3. Create the file and trigger the download automatically
-    const csvString = csvRows.join("\n");
-    const blob = new Blob([csvString], { type: "text/csv" });
-    const url = URL.createObjectURL(blob);
+      rows.forEach((row) => {
+        // We wrap text in quotes so names with commas don't break the spreadsheet
+        const rowData = [`"${row.full_name ?? ""}"`, `"${row.email ?? ""}"`];
 
-    const a = document.createElement("a");
-    a.setAttribute("href", url);
-    a.setAttribute(
-      "download",
-      `${eventTitle.replace(/[^a-zA-Z0-9]/g, "_")}_Manifest.csv`,
-    );
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+        if (eventType === "industry_visit") {
+          rowData.push(
+            `"${row.nic_number ?? ""}"`,
+            `"${row.phone_number ?? ""}"`,
+          );
+        }
+
+        rowData.push(
+          `"${formatTimestamp(row.created_at)}"`,
+          `"${row.status}"`,
+          `"${row.attended ? "Yes" : "No"}"`,
+        );
+
+        csvRows.push(rowData.join(","));
+      });
+
+      // 3. Create the file and trigger the download automatically
+      const csvString = csvRows.join("\n");
+      const blob = new Blob([csvString], { type: "text/csv" });
+      const url = URL.createObjectURL(blob);
+
+      const a = document.createElement("a");
+      a.setAttribute("href", url);
+      a.setAttribute(
+        "download",
+        `${eventTitle.replace(/[^a-zA-Z0-9]/g, "_")}_Manifest.csv`,
+      );
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } finally {
+      setIsExporting(false);
+    }
   };
 
   const isVisit = eventType === "industry_visit";
   const needle = query.trim().toLowerCase();
   const visibleRows = needle
     ? rows.filter((row) =>
-        [row.full_name, row.email, row.nic_number, row.phone_number].some(
+        [row.full_name, row.student_id, row.email, row.nic_number, row.phone_number].some(
           (value) => value?.toLowerCase().includes(needle),
         ),
       )
@@ -209,11 +223,11 @@ export function LiveTable({
             <button
               type="button"
               onClick={handleExportCSV}
-              disabled={rows.length === 0}
+              disabled={rows.length === 0 || isExporting}
               className="btn-line"
             >
               <Download className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
-              Export CSV
+              {isExporting ? "Exporting…" : "Export CSV"}
             </button>
             {eventType === "onsite" && (
               <Link href={`/admin/events/${eventId}/scan`} className="btn-fill">
@@ -223,6 +237,11 @@ export function LiveTable({
             )}
           </div>
         </div>
+        {exportError && (
+          <p role="alert" className="mt-3 text-sm text-full">
+            {exportError}
+          </p>
+        )}
       </div>
 
       <div className="flex flex-col gap-4">
@@ -273,7 +292,7 @@ export function LiveTable({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder={isVisit ? "Search name, email, NIC or phone" : "Search name or email"}
+                placeholder="Search name or student ID"
                 className="inp h-[40px] pl-10 md:text-sm"
               />
             </label>
@@ -294,14 +313,11 @@ export function LiveTable({
                   <li key={row.id} className="flex items-center gap-4 border-b border-hair py-4">
                     <div className="flex min-w-0 flex-1 flex-col gap-1">
                       <span className="truncate font-normal">{row.full_name ?? "—"}</span>
-                      <span className="truncate text-sm text-mut">{row.email ?? "—"}</span>
-                      {isVisit && (
-                        <span className="tabular truncate text-xs text-mut">
-                          NIC {row.nic_number ?? "not provided"} · {row.phone_number ?? "no phone"}
-                        </span>
-                      )}
+                      <span className="tabular truncate text-sm text-mut">
+                        {row.student_id ?? "—"}
+                      </span>
                       <span className="tabular text-xs text-faint">
-                        <span className="capitalize">{row.status}</span> · {displayTimestamp(row.created_at)}
+                        {displayTimestamp(row.created_at)}
                       </span>
                     </div>
                     <AttendanceToggle registrationId={row.id} initialAttended={row.attended} />
@@ -309,40 +325,24 @@ export function LiveTable({
                 ))}
               </ul>
 
-              {/* Tablets and desktops: full table */}
+              {/* Tablets and desktops: Name, Student ID, Registered, Attended */}
               <div className="hidden overflow-x-auto md:block">
-                <table className="adm-table min-w-[760px]">
+                <table className="adm-table min-w-[600px]">
                   <thead>
                     <tr>
                       <th scope="col">Name</th>
-                      <th scope="col">Email</th>
-                      {isVisit && (
-                        <>
-                          <th scope="col">NIC</th>
-                          <th scope="col">Phone</th>
-                        </>
-                      )}
+                      <th scope="col">Student ID</th>
                       <th scope="col">Registered</th>
-                      <th scope="col">Status</th>
-                      <th scope="col">{isVisit ? "Boarded bus" : "Attended"}</th>
+                      <th scope="col">Attended</th>
                     </tr>
                   </thead>
                   <tbody>
                     {visibleRows.map((row) => (
                       <tr key={row.id}>
                         <td className="font-normal">{row.full_name ?? "—"}</td>
-                        <td className="text-mut">{row.email ?? "—"}</td>
-                        {isVisit && (
-                          <>
-                            <td className="tabular">{row.nic_number ?? "Not provided"}</td>
-                            <td className="tabular">{row.phone_number ?? "—"}</td>
-                          </>
-                        )}
+                        <td className="tabular text-mut">{row.student_id ?? "—"}</td>
                         <td className="tabular whitespace-nowrap text-mut">
                           {displayTimestamp(row.created_at)}
-                        </td>
-                        <td>
-                          <StatusTag status={row.status} />
                         </td>
                         <td>
                           <AttendanceToggle registrationId={row.id} initialAttended={row.attended} />

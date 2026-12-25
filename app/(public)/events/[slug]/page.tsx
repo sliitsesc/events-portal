@@ -172,6 +172,9 @@ export default async function EventDetailPage(props: PageProps) {
   let hasSecurityData = false;
   let studentName: string | null = null;
   let studentId: string | null = null;
+  let studentEmail: string | null = null;
+  let initialNicNumber = "";
+  let initialPhoneNumber = "";
 
   if (user) {
     const [{ data: registration }, { data: profile }] = await Promise.all([
@@ -184,21 +187,24 @@ export default async function EventDetailPage(props: PageProps) {
         .maybeSingle(),
       supabase
         .from("profiles")
-        .select("full_name, student_id, nic_number, phone_number")
+        .select("email, full_name, student_id, nic_number, phone_number")
         .eq("id", user.id)
         .single(),
     ]);
 
     initiallyRegistered = Boolean(registration);
     hasSecurityData = Boolean(profile?.nic_number && profile?.phone_number);
+    studentEmail = profile?.email?.trim() || user.email || null;
     studentName =
       profile?.full_name?.trim() ||
       (typeof user.user_metadata?.full_name === "string"
         ? user.user_metadata.full_name
         : null) ||
-      user.email ||
+      studentEmail ||
       null;
     studentId = profile?.student_id ?? null;
+    initialNicNumber = profile?.nic_number?.trim() ?? "";
+    initialPhoneNumber = profile?.phone_number?.trim() ?? "";
   }
 
   // The meeting link is only for registered students. It lives in
@@ -433,6 +439,8 @@ export default async function EventDetailPage(props: PageProps) {
             <>
               <EventRegistrationSection
                 eventType={event.type}
+                eventTitle={event.title}
+                eventStartAt={event.start_at}
                 slug={event.slug}
                 isLoggedIn={Boolean(user)}
                 initiallyRegistered={initiallyRegistered}
@@ -440,6 +448,9 @@ export default async function EventDetailPage(props: PageProps) {
                 isFull={remainingSeats === 0}
                 studentName={studentName}
                 studentId={studentId}
+                studentEmail={studentEmail}
+                initialNicNumber={initialNicNumber}
+                initialPhoneNumber={initialPhoneNumber}
               />
               {calendarUrl ? (
                 <a

@@ -15,6 +15,7 @@ type RegistrantRow = {
 type ProfileRow = {
   id: string;
   full_name: string | null;
+  student_id: string | null;
   email: string | null;
   nic_number: string | null;
   phone_number: string | null;
@@ -56,21 +57,21 @@ export default async function EventRegistrantsPage(props: PageProps) {
 
   let profileMap = new Map<string, ProfileRow>();
   if (userIds.length > 0) {
-    const profileReader = adminSupabase ?? supabase;
-    const { data: profileData, error: profileError } = await profileReader
+    let { data: profileData, error: profileError } = await supabase
       .from("profiles")
-      .select("id, full_name, email, nic_number, phone_number")
+      .select("id, full_name, student_id, email, nic_number, phone_number")
       .in("id", userIds);
+
+    if (profileError && adminSupabase) {
+      ({ data: profileData, error: profileError } = await adminSupabase
+        .from("profiles")
+        .select("id, full_name, student_id, email, nic_number, phone_number")
+        .in("id", userIds));
+    }
 
     if (profileError) {
       console.error("Error loading profiles for registrants", profileError);
     } else {
-      if ((profileData?.length ?? 0) < userIds.length && !adminSupabase) {
-        console.warn(
-          "Profiles query returned partial rows. This usually means profiles RLS blocks admin-wide reads. Configure an admin SELECT policy or SUPABASE_SERVICE_ROLE_KEY.",
-        );
-      }
-
       profileMap = new Map(
         ((profileData ?? []) as ProfileRow[]).map((profile) => [
           profile.id,
@@ -79,19 +80,21 @@ export default async function EventRegistrantsPage(props: PageProps) {
       );
     }
 
-    const missingProfileUserIds = userIds.filter((id) => !profileMap.has(id));
+    const usersNeedingAuthLookup = userIds.filter(
+      (id) => !profileMap.has(id) || !profileMap.get(id)?.student_id?.trim(),
+    );
 
-    if (missingProfileUserIds.length > 0 && adminSupabase) {
+    if (usersNeedingAuthLookup.length > 0 && adminSupabase) {
       const recoveredProfiles = (
         await Promise.all(
-          missingProfileUserIds.map(async (userId) => {
+          usersNeedingAuthLookup.map(async (userId) => {
             const { data: authData, error: authError } =
               await adminSupabase.auth.admin.getUserById(userId);
 
             if (authError || !authData?.user) {
               if (authError) {
                 console.error(
-                  "Error reading auth user for missing profile",
+                  "Error reading auth user for registrant profile",
                   userId,
                   authError,
                 );
@@ -99,31 +102,47 @@ export default async function EventRegistrantsPage(props: PageProps) {
               return null;
             }
 
-            const email = authData.user.email?.trim().toLowerCase() ?? null;
+            const existing = profileMap.get(userId);
+            const email =
+              existing?.email ?? authData.user.email?.trim().toLowerCase() ?? null;
             const fullName =
-              typeof authData.user.user_metadata?.full_name === "string"
+              existing?.full_name ??
+              (typeof authData.user.user_metadata?.full_name === "string"
                 ? authData.user.user_metadata.full_name.trim()
                 : email
                   ? email.split("@")[0]
-                  : null;
+                  : null);
+            const studentId =
+              existing?.student_id?.trim() ||
+              (typeof authData.user.user_metadata?.student_id === "string"
+                ? authData.user.user_metadata.student_id.trim() || null
+                : null);
 
             return {
-              id: userId,
-              email,
-              full_name: fullName,
-              nic_number: null,
-              phone_number: null,
+              isNew: !existing,
+              profile: {
+                id: userId,
+                email,
+                full_name: fullName,
+                student_id: studentId,
+                nic_number: existing?.nic_number ?? null,
+                phone_number: existing?.phone_number ?? null,
+              },
             };
           }),
         )
       ).filter(
-        (profile): profile is NonNullable<typeof profile> => profile !== null,
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
       );
 
-      if (recoveredProfiles.length > 0) {
+      const newProfilesToInsert = recoveredProfiles
+        .filter((entry) => entry.isNew)
+        .map((entry) => entry.profile);
+
+      if (newProfilesToInsert.length > 0) {
         const { error: upsertRecoveredError } = await adminSupabase
           .from("profiles")
-          .upsert(recoveredProfiles, { onConflict: "id" });
+          .upsert(newProfilesToInsert, { onConflict: "id" });
 
         if (upsertRecoveredError) {
           console.error(
@@ -131,13 +150,11 @@ export default async function EventRegistrantsPage(props: PageProps) {
             upsertRecoveredError,
           );
         }
-
-        recoveredProfiles.forEach((profile) => {
-          if (profile && profile.id) {
-            profileMap.set(profile.id, profile);
-          }
-        });
       }
+
+      recoveredProfiles.forEach(({ profile }) => {
+        profileMap.set(profile.id, profile);
+      });
     }
   }
 
@@ -155,6 +172,7 @@ export default async function EventRegistrantsPage(props: PageProps) {
       status: row.status,
       attended: row.attended,
       full_name: safeName,
+      student_id: profile?.student_id?.trim() || null,
       email: safeEmail,
       nic_number: profile?.nic_number ?? null,
       phone_number: profile?.phone_number ?? null,

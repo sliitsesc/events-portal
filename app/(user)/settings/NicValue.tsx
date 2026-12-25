@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { NIC_RETENTION_DAYS } from "@/lib/nic-retention";
+
 function group(nic: string) {
   return /^\d{12}$/.test(nic) ? nic.replace(/(\d{4})(\d{4})(\d{4})/, "$1 $2 $3") : nic;
 }
@@ -22,7 +24,8 @@ export function NicValue({ nic }: { nic: string | null }) {
         <dt>NIC</dt>
         <dd className="font-light text-mut">
           Not added yet. You&apos;re asked for it the first time you register
-          for an industry visit.
+          for an industry visit, and it&apos;s kept for {NIC_RETENTION_DAYS} days
+          after your last visit ends.
         </dd>
       </>
     );
@@ -32,7 +35,11 @@ export function NicValue({ nic }: { nic: string | null }) {
     <>
       <dt>NIC</dt>
       <dd id="nic-value" className="tabular">
-        {shown ? group(nic) : mask(nic)}
+        <span>{shown ? group(nic) : mask(nic)}</span>
+        <span className="mt-1 block text-xs font-light text-mut">
+          Kept for {NIC_RETENTION_DAYS} days after your last industry visit
+          ends, unless you have an upcoming visit.
+        </span>
       </dd>
       <button
         type="button"
