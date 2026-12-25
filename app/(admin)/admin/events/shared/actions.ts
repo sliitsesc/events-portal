@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { writeAdminAuditLog } from "@/app/utils/audit";
+import { EVENT_CATEGORIES } from "@/lib/event-display";
 import { createClient } from "@/lib/supabase/server";
 
 const httpsUrl = (message: string) =>
@@ -45,6 +46,7 @@ const upsertEventSchema = z
     title: z.string().trim().min(1).max(200),
     description: z.string().min(1).max(20000),
     type: z.enum(["onsite", "virtual", "industry_visit"]),
+    category: z.enum(EVENT_CATEGORIES).nullable(),
     location: z.string().trim().max(300).nullable(),
     meeting_url: httpsUrl("Meeting link must be an https:// URL").nullable(),
     start_at: z.string().datetime(),
@@ -129,7 +131,7 @@ export async function upsertEventOnServer(input: UpsertEventInput) {
   if (payload.id) {
     const { data: existingEvent } = await supabase
       .from("events")
-      .select("id, slug, title, status")
+      .select("id, slug, title, status, type, category")
       .eq("id", payload.id)
       .single();
 
@@ -140,6 +142,7 @@ export async function upsertEventOnServer(input: UpsertEventInput) {
         title: payload.title,
         description: payload.description,
         type: payload.type,
+        category: payload.category,
         location: payload.type === "onsite" ? payload.location : null,
         start_at: payload.start_at,
         end_at: payload.end_at,
@@ -168,6 +171,7 @@ export async function upsertEventOnServer(input: UpsertEventInput) {
           title: payload.title,
           status: payload.status,
           type: payload.type,
+          category: payload.category,
         },
       },
     });
@@ -186,6 +190,7 @@ export async function upsertEventOnServer(input: UpsertEventInput) {
       title: payload.title,
       description: payload.description,
       type: payload.type,
+      category: payload.category,
       location: payload.type === "onsite" ? payload.location : null,
       start_at: payload.start_at,
       end_at: payload.end_at,
@@ -213,6 +218,7 @@ export async function upsertEventOnServer(input: UpsertEventInput) {
       title: payload.title,
       status: payload.status,
       type: payload.type,
+      category: payload.category,
     },
   });
 

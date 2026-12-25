@@ -3,11 +3,15 @@
 
 export type EventType = "onsite" | "virtual" | "industry_visit";
 
+export const EVENT_CATEGORIES = ["workshop", "hackathon", "career"] as const;
+export type EventCategory = (typeof EVENT_CATEGORIES)[number];
+
 export type EventSummary = {
   id: string;
   slug: string;
   title: string;
   type: EventType;
+  category?: EventCategory | null;
   start_at: string;
   end_at: string | null;
   location: string | null;
@@ -67,6 +71,28 @@ export function typeLabel(type: EventType) {
   if (type === "virtual") return "Online session";
   if (type === "industry_visit") return "Industry visit";
   return "Campus event";
+}
+
+export const CATEGORY_META: Record<EventCategory, { label: string }> = {
+  workshop: {
+    label: "Workshop",
+  },
+  hackathon: {
+    label: "Hackathon",
+  },
+  career: {
+    label: "Career",
+  },
+};
+
+export function categoryLabel(category: EventCategory | null | undefined) {
+  if (!category) return null;
+  return CATEGORY_META[category]?.label ?? null;
+}
+
+/** Display label for cards and detail pages: category if set, else type label. */
+export function eventLabel(event: Pick<EventSummary, "type" | "category">) {
+  return categoryLabel(event.category) ?? typeLabel(event.type);
 }
 
 export function placeOf(event: Pick<EventSummary, "type" | "location">) {
