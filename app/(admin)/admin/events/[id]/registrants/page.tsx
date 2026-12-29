@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/auth/require-role";
+import { isPast } from "@/lib/event-display";
 import { LiveTable } from "./LiveTable";
 
 type RegistrantRow = {
@@ -33,13 +34,17 @@ export default async function EventRegistrantsPage(props: PageProps) {
 
   const { data: event, error: eventError } = await supabase
     .from("events")
-    .select("id, title, start_at, type")
+    .select("id, title, start_at, end_at, type, status")
     .eq("id", params.id)
     .single();
 
   if (eventError || !event) {
     notFound();
   }
+
+  // Cancelled registrations can only be restored while students could still
+  // register: the event is published and has not ended.
+  const canRestore = event.status === "published" && !isPast(event);
 
   const { data, error } = await supabase
     .from("event_registrations")
@@ -183,6 +188,7 @@ export default async function EventRegistrantsPage(props: PageProps) {
       eventType={event.type}
       eventTitle={event.title}
       eventStartAt={event.start_at}
+      canRestore={canRestore}
       initialRows={initialRows}
     />
   );
